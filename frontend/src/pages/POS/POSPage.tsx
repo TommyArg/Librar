@@ -20,15 +20,16 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { DeleteOutlined, PlusOutlined, ShoppingCartOutlined } from '@ant-design/icons';
-import { posService, type Product, type SaleRequest, type PaymentMethod, type IndividualPaymentMethod, } from '../../services/POSService';
+import { posService, type PosProduct, type SaleRequest, type PaymentMethod, type IndividualPaymentMethod, } from '../../services/POSService';
 import { userService, type UserResponse } from "../../services/userService";
 import { cashRegisterService, type CashRegisterResponse } from "../../services/CashRegisterService";
+import { getErrorMessage } from '../../utils/errors';
 
 const { Title, Text } = Typography;
 const { Search } = Input;
 
 interface CartItem {
-    product: Product;
+    product: PosProduct;
     quantity: number;
 }
 
@@ -38,8 +39,14 @@ const formatCurrency = (amount: number): string =>
         currency: 'ARS',
     }).format(amount);
 
+// Todo en centavos enteros: evita errores de decimales y coincide con el cálculo del backend
+const toCents = (amount: number) => Math.round(amount * 100);
+
+const lineTotal = (item: CartItem) =>
+    (toCents(item.product.finalPrice) * item.quantity) / 100;
+
 const POSPage = () => {
-    const [products, setProducts] = useState<Product[]>([]);
+    const [products, setProducts] = useState<PosProduct[]>([]);
     const [cart, setCart] = useState<CartItem[]>([]);
     const [query, setQuery] = useState('');
     const [paymentMethod, setPaymentMethod] =
@@ -54,7 +61,9 @@ const POSPage = () => {
     const [contextError, setContextError] = useState<string | null>(null);
     const [submittingSale, setSubmittingSale] = useState(false);
     //ete es para el barcode search
-    const searchInputRef = useRef<InputRef>(null);
+  const searchInputRef = useRef<InputRef>(null);
+
+  const saleSubmissionLock = useRef(false);
 
     const [mixedPayments, setMixedPayments] = useState<
         Record<IndividualPaymentMethod, number>
@@ -81,17 +90,32 @@ const POSPage = () => {
         searchInputRef.current?.focus();
     }, []);
 
+    // Total que paga el cliente (impuestos incluidos)
     const total = useMemo(
         () =>
             cart.reduce(
                 (sum, item) =>
-                    sum + item.product.sellingPrice * item.quantity,
+                    sum + toCents(item.product.finalPrice) * item.quantity,
                 0,
-            ),
+            ) / 100,
         [cart],
     );
 
-    const searchProducts = async (value: string): Promise<Product[]> => {
+    // Cuánto de ese total son impuestos
+    const taxTotal = useMemo(
+        () =>
+            cart.reduce(
+                (sum, item) =>
+                    sum +
+                    (toCents(item.product.finalPrice) -
+                        toCents(item.product.sellingPrice)) *
+                    item.quantity,
+                0,
+            ) / 100,
+        [cart],
+    );
+
+    const searchProducts = async (value: string): Promise<PosProduct[]> => {
         setLoadingProducts(true);
 
         try {
@@ -111,13 +135,28 @@ const POSPage = () => {
         void searchProducts('');
     }, []);
 
-    const addToCart = (product: Product) => {
+    const addToCart = (product: PosProduct) => {
+        if (product.stockAvailable <= 0) {
+            message.warning(`${product.name} no tiene stock disponible.`);
+            return;
+        }
+
         setCart((currentCart) => {
             const existingItem = currentCart.find(
                 (item) => item.product.id === product.id,
             );
 
             if (existingItem) {
+                if (
+                    existingItem.quantity >= product.stockAvailable
+                ) {
+                    message.warning(
+                        `Stock insuficiente. Disponible: ${product.stockAvailable}.`,
+                    );
+
+                    return currentCart;
+                }
+
                 return currentCart.map((item) =>
                     item.product.id === product.id
                         ? { ...item, quantity: item.quantity + 1 }
@@ -147,7 +186,7 @@ const POSPage = () => {
         //el lector puede devolver el código seguido de Enter, pero no tengo lector pos asi que nu she si va a andar
         //pero si anda solo se agrega si encontra el barcode exacto
         const exactMatch = result.find(
-            (product) => product.barcode.trim() === normalizedQuery,
+            (product) => product.barcode?.trim() === normalizedQuery,
         );
 
         if (exactMatch) {
@@ -160,8 +199,24 @@ const POSPage = () => {
         searchInputRef.current?.focus();
     };
 
-    const updateQuantity = (productId: number, quantity: number | null) => {
+    const updateQuantity = (
+        productId: number,
+        quantity: number | null,
+    ) => {
         if (quantity == null || !Number.isInteger(quantity) || quantity < 1) {
+            return;
+        }
+
+        const item = cart.find(
+            (item) => item.product.id === productId,
+        );
+
+        if (!item) return;
+
+        if (quantity > item.product.stockAvailable) {
+            message.warning(
+                `Stock insuficiente. Disponible: ${item.product.stockAvailable}.`,
+            );
             return;
         }
 
@@ -182,7 +237,10 @@ const POSPage = () => {
 
     const [cashRegister, setCashRegister] = useState<CashRegisterResponse | null>(null);
 
-    const confirmSale = async () => {
+  const confirmSale = async () => {
+    if (saleSubmissionLock.current) {
+        return;
+    }
         if (!user || !cashRegister) {
             message.error('No se pudo identificar al usuario o la caja.');
             return;
@@ -197,9 +255,6 @@ const POSPage = () => {
             message.warning('El carrito está vacío.');
             return;
         }
-
-        // Trabajamos en centavos para evitar errores típicos de decimales.
-        const toCents = (amount: number) => Math.round(amount * 100);
 
         let payments: SaleRequest['payments'];
 
@@ -245,10 +300,11 @@ const POSPage = () => {
             })),
         };
 
+        saleSubmissionLock.current = true;
         setSubmittingSale(true);
 
         try {
-            const sale = await posService.registerSale(user.id, request);
+            const sale = await posService.registerSale(request);
 
             message.success(
                 `Venta #${sale.id} registrada correctamente. Total: ${formatCurrency(sale.totalAmount)}`
@@ -267,11 +323,19 @@ const POSPage = () => {
         } catch (error) {
             console.error('Error al registrar la venta:', error);
 
+            // Muestra el motivo real del backend (ej. precios desactualizados)
             message.error(
-                'No se pudo registrar la venta. Revisá el estado antes de reintentar.'
+                getErrorMessage(
+                    error,
+                    'No se pudo registrar la venta. Revisá el estado antes de reintentar.',
+                ),
             );
+
+            // Si cambió algún precio o impuesto, se refresca el listado
+            await searchProducts(query);
         } finally {
-            setSubmittingSale(false);
+              saleSubmissionLock.current = false;
+              setSubmittingSale(false);
         }
     };
 
@@ -298,7 +362,10 @@ const POSPage = () => {
                 console.error('Error al cargar el contexto del POS:', error);
 
                 setContextError(
-                    'No se pudo obtener el usuario o la caja abierta.'
+                    getErrorMessage(
+                        error,
+                        'No se pudo obtener el usuario o la caja abierta.'
+                    )
                 );
             } finally {
                 setLoadingContext(false);
@@ -310,7 +377,7 @@ const POSPage = () => {
         loadPOSContext();
     }, []);
 
-    const productColumns: ColumnsType<Product> = [
+    const productColumns: ColumnsType<PosProduct> = [
         {
             title: 'Código',
             dataIndex: 'barcode',
@@ -321,13 +388,34 @@ const POSPage = () => {
             title: 'Producto',
             dataIndex: 'name',
             key: 'name',
-        },
+      },
+      {
+          title: 'Stock',
+          dataIndex: 'stockAvailable',
+          key: 'stockAvailable',
+          width: 130,
+          render: (stock: number) =>
+              stock <= 0 ? (
+                  <Tag color="red">SIN STOCK</Tag>
+              ) : (
+                  <Tag color="green">{stock} disponibles</Tag>
+              ),
+      },
         {
             title: 'Precio',
-            dataIndex: 'sellingPrice',
-            key: 'sellingPrice',
-            render: (price: number) => formatCurrency(price),
-            width: 130,
+            dataIndex: 'finalPrice',
+            key: 'finalPrice',
+            width: 150,
+            render: (price: number, product) => (
+                <Space direction="vertical" size={0}>
+                    <Text strong>{formatCurrency(price)}</Text>
+                    {product.taxRate > 0 && (
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                            incluye {product.taxRate}% imp.
+                        </Text>
+                    )}
+                </Space>
+            ),
         },
         {
             title: 'Acción',
@@ -336,7 +424,8 @@ const POSPage = () => {
             render: (_, product) => (
                 <Button
                     type="primary"
-                    icon={<PlusOutlined />}
+                icon={<PlusOutlined />}
+                disabled={product.stockAvailable <= 0}
                     onClick={() => addToCart(product)}
                 >
                     Agregar
@@ -353,7 +442,7 @@ const POSPage = () => {
                 <Space direction="vertical" size={0}>
                     <Text strong>{item.product.name}</Text>
                     <Text type="secondary">
-                        {formatCurrency(item.product.sellingPrice)} c/u
+                        {formatCurrency(item.product.finalPrice)} c/u
                     </Text>
                 </Space>
             ),
@@ -378,8 +467,7 @@ const POSPage = () => {
             title: 'Subtotal',
             key: 'subtotal',
             width: 130,
-            render: (_, item) =>
-                formatCurrency(item.product.sellingPrice * item.quantity),
+            render: (_, item) => formatCurrency(lineTotal(item)),
         },
         {
             title: '',
@@ -406,7 +494,14 @@ const POSPage = () => {
                 </Title>
             </Space>
 
-            
+            {contextError && (
+                <Alert
+                    type="error"
+                    showIcon
+                    message={contextError}
+                    style={{ marginTop: 16 }}
+                />
+            )}
 
             <Row gutter={[16, 16]} style={{ marginTop: 24 }}>
                 <Col xs={24} xl={14}>
@@ -422,7 +517,7 @@ const POSPage = () => {
                             loading={loadingProducts}
                         />
 
-                        <Table<Product>
+                        <Table<PosProduct>
                             style={{ marginTop: 16 }}
                             rowKey="id"
                             columns={productColumns}
@@ -466,10 +561,15 @@ const POSPage = () => {
 
                         <Row justify="space-between" align="middle">
                             <Col>
-                                <Text type="secondary">Total estimado</Text>
+                                <Text type="secondary">Total</Text>
                                 <Title level={3} style={{ margin: 0 }}>
                                     {formatCurrency(total)}
                                 </Title>
+                                {taxTotal > 0 && (
+                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                        Incluye {formatCurrency(taxTotal)} de impuestos
+                                    </Text>
+                                )}
                             </Col>
 
                             <Col>
@@ -638,16 +738,12 @@ const POSPage = () => {
                             <br />
                             <Text type="secondary">
                                 {item.quantity} ×{' '}
-                                {formatCurrency(item.product.sellingPrice)}
+                                {formatCurrency(item.product.finalPrice)}
                             </Text>
                         </Col>
 
                         <Col>
-                            <Text>
-                                {formatCurrency(
-                                    item.product.sellingPrice * item.quantity,
-                                )}
-                            </Text>
+                            <Text>{formatCurrency(lineTotal(item))}</Text>
                         </Col>
                     </Row>
                 ))}
@@ -656,7 +752,15 @@ const POSPage = () => {
 
                 <Row justify="space-between">
                     <Col>
-                        <Text strong>Total estimado</Text>
+                        <Text strong>Total</Text>
+                        {taxTotal > 0 && (
+                            <>
+                                <br />
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                    Incluye {formatCurrency(taxTotal)} de impuestos
+                                </Text>
+                            </>
+                        )}
                     </Col>
                     <Col>
                         <Title level={4} style={{ margin: 0 }}>
