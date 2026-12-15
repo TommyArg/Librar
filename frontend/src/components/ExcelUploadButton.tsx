@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Upload, Button, message } from 'antd';
 import { UploadOutlined } from '@ant-design/icons';
+import { axiosClient } from '../services/axiosClient';
 import axios from 'axios';
 
 const ExcelUploadButton = ({ onUploadSuccess }: any) => {
@@ -16,11 +17,8 @@ const ExcelUploadButton = ({ onUploadSuccess }: any) => {
 
     try {
       const token = localStorage.getItem('token');
-      const response = await axios.post('http://localhost:8080/api/product/import', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-          'Authorization': `Bearer ${token}`
-        }
+      const response = await axiosClient.post('/api/product/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
       });
       message.success(`${file.name} importado correctamente.`);
       onSuccess(response.data);
