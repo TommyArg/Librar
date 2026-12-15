@@ -13,6 +13,7 @@ import { AdminRoute } from './AdminRoute';
 import ReportsPage from '../pages/Reports/ReportsPage';
 import TaxesPage from '../pages/Tax/TaxesPage';
 import SucursalPage from '../pages/Sucursal/SucursalPage';
+import DashboardPage from '../pages/Dashboard/DashboardPage';
 
 const NotFound = () => <h2>404 - Página no encontrada</h2>;
 
@@ -54,6 +55,10 @@ export const router = createBrowserRouter([
             {
                 path: '/suppliers',
                 element: <SupplierPage />,
+            },
+            {
+                path: '/dashboard',
+                element: <DashboardPage />,
             },
             {
                 path: '/categories',

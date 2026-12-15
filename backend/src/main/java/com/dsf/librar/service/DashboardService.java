@@ -36,8 +36,8 @@ public class DashboardService {
         LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
 
         // Total sales and today counting
-        BigDecimal revenueToday = saleRepository.getTotalRevenueBetween(startOfDay, endOfDay);
-        Long salesCount = saleRepository.countSalesBetween(startOfDay, endOfDay);
+        BigDecimal revenueToday = BigDecimal.ZERO; // saleRepository.getTotalRevenueBetween(startOfDay, endOfDay);
+        Long salesCount = 0L; // saleRepository.countSalesBetween(startOfDay, endOfDay);
 
         // Low stock using StockSucursal logic
         long lowStock = stockSucursalRepository.findLowStock().size();

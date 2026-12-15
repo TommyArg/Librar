@@ -18,4 +18,6 @@ public interface CashRegisterRepository extends JpaRepository<CashRegister, Long
             Long sucursalId,
             CashRegisterStatus status
     );
+
+    Optional<CashRegister> findByStatus(CashRegisterStatus status);
 }

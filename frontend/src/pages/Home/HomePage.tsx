@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useMe } from '../../hooks/useMe';
 import { Link } from 'react-router-dom';
 import { Card, Col, Row, Typography, theme } from 'antd';
 import {
@@ -157,9 +158,12 @@ const NavCard = ({ item }: { item: HomeItem }) => {
 };
 
 const HomePage = () => {
-    const isAdmin = getUserRole() === 'ROLE_ADMIN';
+    const { data: me, isLoading } = useMe();
 
-    // Cada rol ve solo lo suyo; las secciones vacías no se muestran
+    // verify role from reactive user data
+    const isAdmin = me?.role?.name?.toUpperCase() === 'ADMIN' || me?.role?.name?.toUpperCase() === 'ROLE_ADMIN';
+
+    // each role with only role-allowed view
     const sections = SECTIONS.map((section) => ({
         ...section,
         items: section.items.filter((item) => !item.adminOnly || isAdmin),

@@ -3,12 +3,14 @@ import { Form, Input, Button, Card, message, Typography } from 'antd';
 import { UserOutlined, LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { axiosClient } from '../../services/axiosClient';
+import { useQueryClient } from '@tanstack/react-query';
 
 const { Title } = Typography;
 
 export const LoginPage: React.FC = () => {
     const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
 
     useEffect(() => {
         localStorage.removeItem('token');
@@ -26,8 +28,15 @@ export const LoginPage: React.FC = () => {
                 password: values.password
             });
 
-            // we save the new token
-            localStorage.setItem('token', response.data.token);
+            const token = response.data.token;
+            localStorage.setItem('token', token);
+
+            // React Query storing user info
+            const userResponse = await axiosClient.get('/api/users/me', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            queryClient.setQueryData(['me'], userResponse.data);
 
             message.success('¡Login exitoso!');
             navigate('/');

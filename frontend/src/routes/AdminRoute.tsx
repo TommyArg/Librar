@@ -1,10 +1,14 @@
 import { Navigate, Outlet } from 'react-router-dom';
-import { getUserRole } from '../utils/auth';
+import { useMe } from '../hooks/useMe';
 
 export const AdminRoute = () => {
-    const role = getUserRole();
+    const { data: me, isLoading } = useMe();
 
-    if (role !== 'ROLE_ADMIN') {
+    if (isLoading) return null; // Opcional: poner un spinner
+
+    const isAdmin = me?.role?.name?.toUpperCase() === 'ADMIN' || me?.role?.name?.toUpperCase() === 'ROLE_ADMIN';
+
+    if (!isAdmin) {
         return <Navigate to="/" replace />;
     }
 

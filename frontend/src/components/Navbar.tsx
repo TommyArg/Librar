@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Layout, Button, Space, Typography } from 'antd';
 import { LogoutOutlined, HomeOutlined } from '@ant-design/icons';
+import { useQueryClient } from '@tanstack/react-query';
 
 const { Header } = Layout;
 const { Text } = Typography;
@@ -9,10 +10,12 @@ const { Text } = Typography;
 export const Navbar: React.FC = () => {
     const navigate = useNavigate();
     const location = useLocation();
+    const queryClient = useQueryClient();
 
     const handleLogout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
+        queryClient.clear(); //clears caché
         navigate('/login');
     };
 
