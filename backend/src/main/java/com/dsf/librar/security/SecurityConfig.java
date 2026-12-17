@@ -47,6 +47,7 @@ public class SecurityConfig {
                         .requestMatchers("/auth/**").permitAll()
                         //whenever an error occurs, it will show regardless of permits
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers("/api/dashboard/**").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN") // requires admin role
                         // .requestMatchers("/api/product", "/api/product/update/**", "/api/product/delete/**", "/api/product/restore/**").hasRole("ADMIN")
                         .anyRequest().authenticated() // any other route requires being logged in
@@ -60,7 +61,7 @@ public class SecurityConfig {
 
                 // here we invoke OUR filter before Spring's filter
                 .addFilterBefore(jwtAuthFilter, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class)
-        .build();
+                .build();
     }
 
     @Bean

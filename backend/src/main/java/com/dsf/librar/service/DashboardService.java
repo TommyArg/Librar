@@ -2,22 +2,32 @@ package com.dsf.librar.service;
 
 import com.dsf.librar.dto.DashboardKpiResponseDto;
 import com.dsf.librar.entity.CashRegister;
+import com.dsf.librar.entity.Sucursal;
+import com.dsf.librar.entity.User;
 import com.dsf.librar.enums.CashRegisterStatus;
+import com.dsf.librar.repository.CashMovementRepository;
+import com.dsf.librar.repository.CashRegisterRepository;
 import com.dsf.librar.repository.SaleRepository;
 import com.dsf.librar.repository.StockSucursalRepository;
-import com.dsf.librar.repository.CashRegisterRepository;
-import com.dsf.librar.repository.CashMovementRepository;
+import com.dsf.librar.repository.UserRepository;
+import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 
 @Service
 public class DashboardService {
+
+    // Zona horaria del negocio (ajustar si corresponde)
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("America/Argentina/Buenos_Aires");
 
     @Autowired
     private SaleRepository saleRepository;
@@ -31,39 +41,58 @@ public class DashboardService {
     @Autowired
     private CashMovementRepository cashMovementRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Transactional
     public DashboardKpiResponseDto getDashboardKPIs() {
-        LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-        LocalDateTime endOfDay = LocalDate.now().atTime(LocalTime.MAX);
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        LocalDateTime startOfDay = today.atStartOfDay();
+        LocalDateTime startOfNextDay = today.plusDays(1).atStartOfDay();
 
-        // Total sales and today counting
-        BigDecimal revenueToday = BigDecimal.ZERO; // saleRepository.getTotalRevenueBetween(startOfDay, endOfDay);
-        Long salesCount = 0L; // saleRepository.countSalesBetween(startOfDay, endOfDay);
+        // Log temporal para diagnóstico (podés quitarlo después)
+        System.out.println("[Dashboard] Rango ventas: " + startOfDay + " -> " + startOfNextDay
+                + " (zona " + BUSINESS_ZONE + ")");
 
-        // Low stock using StockSucursal logic
-        long lowStock = stockSucursalRepository.findLowStock().size();
+        Long sucursalId = getCurrentUserSucursalId();
 
-        // State and calculation of open cash register(to be determined)
+        BigDecimal revenueToday;
+        Long salesCount;
+        //quickfix variable
+        long lowStock = 0;
         String cashStatus = "CERRADA";
         BigDecimal currentCashBalance = BigDecimal.ZERO;
 
-        Optional<CashRegister> activeRegister = cashRegisterRepository.findAll()
-                .stream()
-                .filter(c -> c.getStatus() == CashRegisterStatus.OPEN)
-                .findFirst();
+        if (sucursalId != null) {
+            // ---------- Vista por sucursal ----------
+            revenueToday = saleRepository.getTotalRevenueBetweenAndSucursal(startOfDay, startOfNextDay, sucursalId);
+            salesCount = saleRepository.countSalesBetweenAndSucursal(startOfDay, startOfNextDay, sucursalId);
+           // lowStock = stockSucursalRepository.findLowStockBySucursal(sucursalId).size();
 
-        if (activeRegister.isPresent()) {
-            CashRegister register = activeRegister.get();
-            cashStatus = "ABIERTA";
+            Optional<CashRegister> activeRegister = cashRegisterRepository
+                    .findBySucursalIdAndStatus(sucursalId, CashRegisterStatus.OPEN);
 
-            BigDecimal opening = register.getOpeningAmount() != null ? register.getOpeningAmount() : BigDecimal.ZERO;
+            if (activeRegister.isPresent()) {
+                cashStatus = "ABIERTA";
+                currentCashBalance = calculateRegisterBalance(activeRegister.get());
+            }
+        } else {
+            // ---------- Vista global (usuario sin sucursal, ej. admin) ----------
+            revenueToday = saleRepository.getTotalRevenueBetween(startOfDay, startOfNextDay);
+            salesCount = saleRepository.countSalesBetween(startOfDay, startOfNextDay);
+            lowStock = stockSucursalRepository.findLowStock().size();
 
-            // Calculate movements in cash register
-            CashMovementRepository.CashMovementTotals totals = cashMovementRepository.calculateTotals(register.getId());
-            BigDecimal cashIn = (totals != null && totals.getCashIn() != null) ? totals.getCashIn() : BigDecimal.ZERO;
-            BigDecimal cashOut = (totals != null && totals.getCashOut() != null) ? totals.getCashOut() : BigDecimal.ZERO;
+            List<CashRegister> openRegisters = cashRegisterRepository.findAll()
+                    .stream()
+                    .filter(c -> c.getStatus() == CashRegisterStatus.OPEN)
+                    .toList();
 
-            // Current balance is determined by: Balance actual = Apertura + Ingresos - Salidas
-            currentCashBalance = opening.add(cashIn).subtract(cashOut);
+            if (!openRegisters.isEmpty()) {
+                cashStatus = "ABIERTA";
+                for (CashRegister register : openRegisters) {
+                    currentCashBalance = currentCashBalance.add(calculateRegisterBalance(register));
+                }
+            }
         }
 
         return new DashboardKpiResponseDto(
@@ -73,5 +102,24 @@ public class DashboardService {
                 cashStatus,
                 currentCashBalance
         );
+    }
+
+    private Long getCurrentUserSucursalId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null) {
+            return null;
+        }
+        return userRepository.findByUsername(auth.getName())
+                .map(User::getSucursal)
+                .map(Sucursal::getId)
+                .orElse(null);
+    }
+
+    private BigDecimal calculateRegisterBalance(CashRegister register) {
+        BigDecimal opening = register.getOpeningAmount() != null ? register.getOpeningAmount() : BigDecimal.ZERO;
+        CashMovementRepository.CashMovementTotals totals = cashMovementRepository.calculateTotals(register.getId());
+        BigDecimal cashIn = (totals != null && totals.getCashIn() != null) ? totals.getCashIn() : BigDecimal.ZERO;
+        BigDecimal cashOut = (totals != null && totals.getCashOut() != null) ? totals.getCashOut() : BigDecimal.ZERO;
+        return opening.add(cashIn).subtract(cashOut);
     }
 }

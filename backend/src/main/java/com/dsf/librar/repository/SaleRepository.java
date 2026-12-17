@@ -12,12 +12,30 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Repository
 public interface SaleRepository extends JpaRepository<Sale, Long> {
 
-    // Resumen de ventas completadas
+    // ---------- Dashboard: global (fallback / admin sin sucursal) ----------
+    @Query("SELECT SUM(s.totalAmount) FROM Sale s WHERE s.createdAt >= :start AND s.createdAt < :end")
+    BigDecimal getTotalRevenueBetween(@Param("start") LocalDateTime start,
+                                      @Param("end") LocalDateTime end);
+
+    @Query("SELECT COUNT(s) FROM Sale s WHERE s.createdAt >= :start AND s.createdAt < :end")
+    Long countSalesBetween(@Param("start") LocalDateTime start,
+                           @Param("end") LocalDateTime end);
+    // ---------- Dashboard: por sucursal ----------
+    @Query("SELECT SUM(s.totalAmount) FROM Sale s WHERE s.createdAt >= :start AND s.createdAt < :end AND s.sucursal.id = :sucursalId")
+    BigDecimal getTotalRevenueBetweenAndSucursal(@Param("start") LocalDateTime start,
+                                                 @Param("end") LocalDateTime end,
+                                                 @Param("sucursalId") Long sucursalId);
+
+    @Query("SELECT COUNT(s) FROM Sale s WHERE s.createdAt >= :start AND s.createdAt < :end AND s.sucursal.id = :sucursalId")
+    Long countSalesBetweenAndSucursal(@Param("start") LocalDateTime start,
+                                      @Param("end") LocalDateTime end,
+                                      @Param("sucursalId") Long sucursalId);
+
+    // ---------- Reportes ----------
     @Query("""
         SELECT
             COUNT(s.id) AS totalSales,
@@ -36,7 +54,6 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             @Param("sucursalId") Long sucursalId
     );
 
-    //Listado de ventas. Incluye COMPLETED y CANCELED
     @Query(
             value = """
             SELECT new com.dsf.librar.dto.report.SalesReportItemDto(
@@ -68,10 +85,10 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             Pageable pageable
     );
 
-
     interface SalesReportSummary {
         Long getTotalSales();
         BigDecimal getTotalAmount();
         BigDecimal getAverageSale();
     }
+
 }

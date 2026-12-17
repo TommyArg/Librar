@@ -20,10 +20,12 @@ public interface StockSucursalRepository extends JpaRepository<StockSucursal, Lo
             Long sucursal
     );
     @Query("""
-                SELECT s
-                FROM StockSucursal s
-                WHERE s.amount <= s.product.minimumStock
-            """)
+    SELECT s
+    FROM StockSucursal s
+    WHERE s.product.active = true
+      AND s.product.minimumStock > 0
+      AND s.amount <= s.product.minimumStock
+""")
     List<StockSucursal> findLowStock();
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
