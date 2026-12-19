@@ -12,6 +12,8 @@ public class UserResponseDto {
     private String username;
     private String completeName;
     private Long role;
+    private String roleName;      // nuevo
     private Long sucursal;
+    private String sucursalName;  // nuevo
     private Boolean active;
 }

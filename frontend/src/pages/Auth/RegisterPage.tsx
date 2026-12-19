@@ -79,6 +79,10 @@ export const RegisterPage = () => {
         }
     };
 
+    const roleLabels: Record<string, string> = {
+        ROLE_ADMIN: 'Administrador',
+        ROLE_USER: 'Empleado',
+    };
     return (
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', backgroundColor: '#f0f2f5', padding: '20px' }}>
             <Card style={{ width: 450, boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
@@ -124,7 +128,10 @@ export const RegisterPage = () => {
                                 <Select
                                     size="large"
                                     placeholder="Seleccione un rol"
-                                    options={roles.map(r => ({ value: r.id, label: r.name }))}
+                                    options={roles.map(r => ({
+                                        value: r.id,
+                                        label: roleLabels[r.name] ?? r.name,
+                                    }))}
                                 />
                             </Form.Item>
 

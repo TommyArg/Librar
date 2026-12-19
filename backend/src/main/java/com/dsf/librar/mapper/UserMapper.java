@@ -17,7 +17,9 @@ public interface UserMapper {
     User toEntity(UserRequestDto dto);
 
     @Mapping(target = "role", source = "role.id")
+    @Mapping(target = "roleName", source = "role.name")
     @Mapping(target = "sucursal", source = "sucursal.id")
+    @Mapping(target = "sucursalName", source = "sucursal.name")
     UserResponseDto toDto(User user);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)

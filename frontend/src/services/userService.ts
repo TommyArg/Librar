@@ -5,7 +5,9 @@ export interface UserResponse {
     username: string;
     completeName: string;
     role: number;
+    roleName?: string;
     sucursal: number;
+    sucursalName?: string;
     active: boolean;
 }
 
