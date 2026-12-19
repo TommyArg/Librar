@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { useMe } from '../../hooks/useMe';
-import { Link } from 'react-router-dom';
-import { Card, Col, Row, Typography, theme } from 'antd';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button, Card, Col, Row, Typography, theme } from 'antd';
 import {
     AppstoreOutlined,
     BarChartOutlined,
     BarcodeOutlined,
+    DashboardOutlined,
     InboxOutlined,
     PercentageOutlined,
     ShopOutlined,
@@ -14,8 +14,7 @@ import {
     WalletOutlined,
     EnvironmentOutlined,
 } from '@ant-design/icons';
-
-import { getUserRole } from '../../utils/auth';
+import { useMe } from '../../hooks/useMe';
 
 const { Title, Text } = Typography;
 
@@ -95,14 +94,14 @@ const SECTIONS: HomeSection[] = [
                 description: 'Ventas y resultados',
                 icon: <BarChartOutlined />,
                 adminOnly: true,
-          },
-          {
-                          path: '/sucursales',
-                          title: 'Sucursales',
-                          description: 'Sucursales y sus empleados',
-                          icon: <EnvironmentOutlined />,
-                          adminOnly: true,
-                      },
+            },
+            {
+                path: '/sucursales',
+                title: 'Sucursales',
+                description: 'Sucursales y sus empleados',
+                icon: <EnvironmentOutlined />,
+                adminOnly: true,
+            },
             {
                 path: '/register',
                 title: 'Empleados',
@@ -158,12 +157,15 @@ const NavCard = ({ item }: { item: HomeItem }) => {
 };
 
 const HomePage = () => {
-    const { data: me, isLoading } = useMe();
+    const { data: me } = useMe();
+    const navigate = useNavigate();
 
-    // verify role from reactive user data
-    const isAdmin = me?.role?.name?.toUpperCase() === 'ADMIN' || me?.role?.name?.toUpperCase() === 'ROLE_ADMIN';
+    const roleName = me?.roleName?.toUpperCase();
+    const isAdmin =
+        roleName === 'ADMIN' ||
+        roleName === 'ROLE_ADMIN' ||
+        me?.role === 1;
 
-    // each role with only role-allowed view
     const sections = SECTIONS.map((section) => ({
         ...section,
         items: section.items.filter((item) => !item.adminOnly || isAdmin),
@@ -171,11 +173,30 @@ const HomePage = () => {
 
     return (
         <div style={{ padding: 24, maxWidth: 1200, margin: '0 auto' }}>
-            <div style={{ marginBottom: 24 }}>
-                <Title level={3} style={{ margin: 0 }}>
-                    Panel de control
-                </Title>
-                <Text type="secondary">Elegí una sección para empezar.</Text>
+            <div
+                style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 32,
+                    flexWrap: 'wrap',
+                    marginBottom: 24,
+                }}
+            >
+                <div>
+                    <Title level={3} style={{ margin: 0 }}>
+                        Panel de control
+                    </Title>
+                    <Text type="secondary">Elegí una sección para empezar.</Text>
+                </div>
+
+                <Button
+                    type="primary"
+                    size="large"
+                    icon={<DashboardOutlined />}
+                    onClick={() => navigate('/dashboard')}
+                >
+                    Dashboard
+                </Button>
             </div>
 
             {sections.map((section) => (
